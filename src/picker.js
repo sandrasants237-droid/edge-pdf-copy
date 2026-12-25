@@ -1,4 +1,5 @@
 import {layout,codeGutter} from './layout.js';
+import {TextLayer} from './lib/build/pdf.mjs';
 
 // Split mixed Chinese/Latin spans by relative advance, anchored to the PDF width.
 function glyphs(layer) {
@@ -35,10 +36,56 @@ function select(chars,a,b,rect) {
   });
 }
 
-export function installPicker(viewer,mode) {
+function wordAt(chars,point) {
+  const hit=chars.find(c=>Math.abs(c.cy-point.y)<c.h*.6 && Math.abs(c.cx-point.x)<=c.w/2);
+  if (!hit) return [];
+  const word=c=>/[\p{L}\p{N}_]/u.test(c.text);
+  if (!word(hit)) return [hit];
+  const row=chars.filter(c=>Math.abs(c.y-hit.y)<hit.h*.35).sort((a,b)=>a.x-b.x);
+  let l=row.indexOf(hit),r=l;
+  while (l && word(row[l-1]) && row[l].x-row[l-1].x-row[l-1].w<hit.h*.2) l--;
+  while (r+1<row.length && word(row[r+1]) && row[r+1].x-row[r].x-row[r].w<hit.h*.2) r++;
+  return row.slice(l,r+1);
+}
+
+// Store endpoints in page coordinates so Shift can move either way after scrolling.
+function bounds(page,range) {
+  let {a,b}=range;
+  if (a.index>b.index) [a,b]=[b,a];
+  if (page.index<a.index || page.index>b.index) return null;
+  return [
+    page.index===a.index ? a : {x:a.x*page.w/a.w,y:-1},
+    page.index===b.index ? b : {x:b.x*page.w/b.w,y:page.h+1}
+  ];
+}
+
+function fragments(page,ranges) {
+  const groups=[];
+  for (const range of ranges) {
+    const ends=bounds(page,range);
+    if (!ends) continue;
+    const [a,b]=ends;
+    const click=Math.hypot(a.x-b.x,a.y-b.y)<1;
+    const chars=click ? (range.word ? wordAt(page.chars,a) : []) : select(page.chars,a,b,range.rect);
+    if (!chars.length) continue;
+    // Combine intersecting ranges by glyph identity, not by repeated text.
+    const group=new Set(chars);
+    for (let i=groups.length-1;i>=0;i--) {
+      if (!chars.some(c=>groups[i].has(c))) continue;
+      groups[i].forEach(c=>group.add(c));
+      groups.splice(i,1);
+    }
+    groups.push(group);
+  }
+  const order=(a,b)=>Math.abs(a.y-b.y)<a.h*.4 ? a.x-b.x : a.y-b.y;
+  return groups.map(g=>[...g].sort(order)).sort((a,b)=>order(a[0],b[0]));
+}
+
+export function installPicker(viewer,mode,tip) {
   const root=viewer.container;
   const pages=new Map();
-  let drag,frame;
+  const ranges=[];
+  let drag,frame,generation=0,pending=false;
   function stop() {
     cancelAnimationFrame(frame);
     frame=null;
@@ -46,7 +93,10 @@ export function installPicker(viewer,mode) {
   }
   function clear() {
     stop();
-    for (const page of pages.values()) page.overlay.remove();
+    generation++;
+    pending=false;
+    ranges.length=0;
+    for (const page of pages.values()) page.overlay?.remove();
     pages.clear();
   }
   function sync() {
@@ -61,72 +111,79 @@ export function installPicker(viewer,mode) {
   viewer.eventBus.on('scalechanging',clear);
   root.addEventListener('pointerdown',e=>{
     if (e.button!==0 || mode.selectedIndex===2 || !e.isPrimary) return;
-    clear();
     const layer=e.target.closest('.page')?.querySelector('.textLayer');
+    if (!e.ctrlKey && !e.shiftKey) clear();
     if (!layer) return;
-    const start=pageFor(layer);
     e.preventDefault();
     getSelection().removeAllRanges();
     root.focus({preventScroll:true});
     root.setPointerCapture(e.pointerId);
-    const a=start.point(e);
-    drag={id:e.pointerId,start,a,rect:mode.selectedIndex===1 || e.altKey};
+    const point=pageFor(layer).point(e);
+    const extend=e.shiftKey && ranges.length;
+    const range=extend ? ranges.at(-1) : {a:point,rect:mode.selectedIndex===1 || e.altKey};
+    if (!extend) ranges.push(range);
+    range.b=point;
+    range.word=e.ctrlKey && !extend;
+    generation++;
+    pending=false;
+    drag={id:e.pointerId,range};
+    repaint();
   },true);
   function pageFor(layer) {
     const index=Number(layer.closest('.page').dataset.pageNumber)-1;
     const cached=pages.get(index);
     if (cached?.layer===layer) return cached;
+    cached?.overlay?.remove();
     const {pageWidth:w,pageHeight:h}=viewer.getPageView(index).viewport.rawDims;
     const overlay=document.createElement('div');
     overlay.className='pickOverlay';
     layer.parentElement.append(overlay);
     const point=event=>{
       const r=layer.getBoundingClientRect();
-      return {x:(event.clientX-r.left)*w/r.width,y:(event.clientY-r.top)*h/r.height};
+      return {index,w,x:(event.clientX-r.left)*w/r.width,y:(event.clientY-r.top)*h/r.height};
     };
-    const page={index,layer,overlay,w,h,point,chars:glyphs(layer),parts:[],div:layer.closest('.page')};
+    const page={index,layer,overlay,w,h,point,chars:glyphs(layer)};
     pages.set(index,page);
     return page;
   }
   function draw(e) {
     if (!drag || drag.id!==e.pointerId) return;
-    const {start,a,rect}=drag;
-    // Pages may finish rendering while the pointer stays still at the edge.
+    let nearest=Infinity;
     for (const end of root.querySelectorAll('.textLayer .endOfContent')) {
       const layer=end.parentElement;
       const r=layer.getBoundingClientRect();
-      const index=Number(layer.closest('.page').dataset.pageNumber)-1;
-      if (r.width && (index===start.index || (index>start.index ? r.top<=e.clientY : r.bottom>=e.clientY))) pageFor(layer);
+      const distance=Math.max(0,r.top-e.clientY,e.clientY-r.bottom);
+      if (!r.width || distance>=nearest) continue;
+      nearest=distance;
+      drag.range.b=pageFor(layer).point(e);
     }
-    for (const page of pages.values()) {
-      if (!page.layer.isConnected) {
-        const r=page.div.getBoundingClientRect();
-        if ((page.index>start.index && r.top>e.clientY) || (page.index<start.index && r.bottom<e.clientY)) page.parts=[];
-        continue;
-      }
-      const b=page.point(e);
-      const from=page.index===start.index ? a : {
-        x:a.x*page.w/start.w,y:page.index>start.index ? -1 : page.h+1
-      };
-      if ((page.index>start.index && b.y<0) || (page.index<start.index && b.y>page.h)) {
-        page.parts=[];
-        page.overlay.replaceChildren();
-        continue;
-      }
-      paint(page,from,b,rect,e.type==='pointermove');
+    repaint(e.type==='pointermove');
+  }
+  function repaint(moving=false) {
+    for (const end of root.querySelectorAll('.textLayer .endOfContent')) {
+      const layer=end.parentElement;
+      const index=Number(layer.closest('.page').dataset.pageNumber)-1;
+      if (!pages.has(index) && !ranges.some(r=>index>=Math.min(r.a.index,r.b.index) && index<=Math.max(r.a.index,r.b.index))) continue;
+      paint(pageFor(layer),moving);
     }
   }
-  function paint(page,a,b,rect,moving) {
-    const {w,h,chars,overlay}=page;
+  function paint(page,moving) {
+    const {w,h,overlay}=page;
     overlay.replaceChildren();
-    const parts=page.parts=Math.hypot(a.x-b.x,a.y-b.y)<1 ? [] : select(chars,a,b,rect);
+    const parts=fragments(page,ranges).flat();
     function mark(x,y,width,height,cls='') {
       const node=document.createElement('i');
       node.className=cls;
       Object.assign(node.style,{left:x/w*100+'%',top:y/h*100+'%',width:width/w*100+'%',height:height/h*100+'%'});
       overlay.append(node);
     }
-    if (rect && moving) mark(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(a.x-b.x),Math.abs(a.y-b.y),'outline');
+    const active=ranges.at(-1);
+    const ends=bounds(page,active);
+    if (ends) {
+      const [a,b]=ends;
+      if (active.rect && moving) mark(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(a.x-b.x),Math.abs(a.y-b.y),'outline');
+      if (!active.word && Math.hypot(a.x-b.x,a.y-b.y)<1) mark(a.x,a.y-6,1.3,12,'anchor');
+    }
     // Merge adjacent glyphs so the highlight follows each visible line, not DOM order.
     let run;
     const flush=()=>{if(run) mark(run.x,run.y-run.h,run.end-run.x,run.h*1.34);};
@@ -162,19 +219,58 @@ export function installPicker(viewer,mode) {
   });
   function refresh() { if (drag?.event) draw(drag.event); }
   root.addEventListener('scroll',refresh);
-  viewer.eventBus.on('textlayerrendered',refresh);
+  viewer.eventBus.on('textlayerrendered',()=>{
+    if (drag?.event) refresh();
+    else if (ranges.length) repaint();
+  });
+  // A page-number jump can skip pages that PDF.js never rendered.
+  async function fillGaps(version) {
+    const missing=new Set();
+    for (const {a,b} of ranges) {
+      for (let i=Math.min(a.index,b.index)+1;i<Math.max(a.index,b.index);i++) {
+        if (!pages.has(i)) missing.add(i);
+      }
+    }
+    if (!missing.size) return;
+    pending=true;
+    try {
+      for (const index of missing) {
+        const pdfPage=await viewer.pdfDocument.getPage(index+1);
+        if (version!==generation) return;
+        const viewport=pdfPage.getViewport({scale:1});
+        const container=document.createElement('div');
+        const text=new TextLayer({container,viewport,textContentSource:pdfPage.streamTextContent()});
+        await text.render();
+        if (version!==generation) return;
+        if (!pages.has(index)) pages.set(index,{index,w:viewport.rawDims.pageWidth,h:viewport.rawDims.pageHeight,chars:glyphs(container)});
+      }
+      pending=false;
+      tip('跨页选区已就绪');
+    } catch {
+      if (version===generation) {
+        clear();
+        tip('中间页读取失败，请分段选择');
+      }
+    }
+  }
   root.addEventListener('pointerup',e=>{
     if (drag?.id!==e.pointerId) return;
     draw(e);
     stop();
+    fillGaps(generation);
   });
   root.addEventListener('pointercancel',clear);
   root.addEventListener('lostpointercapture',e=>{if (drag?.id===e.pointerId) clear();});
   window.addEventListener('blur',()=>{if (drag) clear();});
   return {clear,value:(modeIndex,strip)=>{
+    if (pending) {
+      tip('正在读取中间页，请稍后再复制');
+      return null;
+    }
     return [...pages.values()].sort((a,b)=>a.index-b.index)
-      .filter(page=>page.parts.length)
-      .map(({parts})=>modeIndex===2 ? parts.filter(p=>!strip || !p.lineNumber).map(p=>p.text).join('') : layout(parts.slice(),modeIndex===0,strip))
+      .flatMap(page=>fragments(page,ranges))
+      .map(parts=>modeIndex===2 ? parts.filter(p=>!strip || !p.lineNumber).map(p=>p.text).join('') : layout(parts,modeIndex===0,strip))
+      .filter(Boolean)
       .join('\n');
   }};
 }

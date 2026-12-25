@@ -75,4 +75,60 @@ await second.goto('chrome-extension://'+origin+'/reader.html#'+encodeURIComponen
 await second.locator('.textLayer .endOfContent').waitFor({state:'attached',timeout:7000});
 assert.match(await second.locator('.textLayer').innerText(),/中文测试/);
 console.log('Ctrl+C and file URL passed');
+// Use a generated document for multi-range tests; never depend on local PDFs.
+for (let i=2;i<=5;i++) {
+  doc.addPage([550,700]).drawText('Page '+i,{x:50,y:610,font,size:15});
+}
+await p.bringToFront();
+await p.setInputFiles('#file',{...file,buffer:Buffer.from(await doc.save())});
+await p.waitForFunction(()=>document.querySelector('#count').textContent==='/ 5');
+async function target(n=1) {
+  const layer=p.locator('[data-page-number="'+n+'"] .textLayer');
+  await layer.locator('.endOfContent').waitFor({state:'attached'});
+  const r=await layer.boundingBox();
+  return (x,y)=>p.mouse.move(r.x+x*r.width/550,r.y+y*r.height/700);
+}
+async function copied(expected) {
+  await p.evaluate(()=>window.copied=null);
+  await p.keyboard.press('Control+c');
+  assert.equal(await p.evaluate(()=>window.copied),expected);
+}
+let move=await target();
+async function pick(x,y,key,end) {
+  if(key) await p.keyboard.down(key);
+  await move(x,y);
+  await p.mouse.down();
+  if(end) await move(...end);
+  await p.mouse.up();
+  if(key) await p.keyboard.up(key);
+}
+await pick(48,85);
+await pick(165,165,'Shift');
+await copied(code.join('\n'));
+await pick(180,105,'Shift');
+await copied(code.slice(0,2).join('\n'));
+await pick(165,165,null,[48,165]);
+await pick(48,85,'Control',[220,85]);
+await copied(code[0]+'\n'+code[4]);
+await pick(95,85,'Control',[220,85]);
+await copied(code[0]+'\n'+code[4]);
+await pick(130,125,'Control');
+await copied(code[0]+'\nprint\n'+code[4]);
+await p.keyboard.press('Escape');
+assert.equal(await p.locator('.pickOverlay i').count(),0);
+await p.selectOption('#pick',{index:1});
+await pick(220,112);
+await pick(48,78,'Shift');
+await copied(code.slice(0,2).join('\n'));
+await pick(48,155,'Control',[175,175]);
+await copied([...code.slice(0,2),code[4]].join('\n'));
+await p.selectOption('#pick',{index:0});
+await pick(48,255);
+await p.fill('#page','5');
+await p.press('#page','Enter');
+move=await target(5);
+await pick(160,85,'Shift');
+await p.waitForTimeout(350);
+await copied('保留换行\nPage 2\nPage 3\nPage 4\nPage 5');
+console.log('Shift, Ctrl, overlap, rectangle, Escape and jump across five pages passed');
 } finally {await ctx.close()}

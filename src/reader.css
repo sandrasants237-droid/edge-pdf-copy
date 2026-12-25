@@ -26,3 +26,4 @@ label{display:flex;align-items:center;white-space:nowrap;cursor:pointer}
 .pickOverlay{position:absolute;inset:0;pointer-events:none;z-index:6;overflow:hidden}
 .pickOverlay i{display:block;position:absolute;background:rgb(43 124 250 / 28%)}
 .pickOverlay .outline{background:transparent;outline:1px dashed #176ad5}
+.pickOverlay .anchor{background:#176ad5}

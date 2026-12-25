@@ -29,11 +29,11 @@ $('#scale').onclick=()=>viewer.currentScaleValue='page-width';
 $('#plus').onclick=()=>viewer.increaseScale();
 $('#minus').onclick=()=>viewer.decreaseScale();
 
-const picker=installPicker(viewer,$('#pick'));
+const picker=installPicker(viewer,$('#pick'),tip);
 function copyValue() {
   const strip=$('#strip').checked;
   const picked=picker.value($('#mode').selectedIndex,strip);
-  if (picked) return picked;
+  if (picked!=='') return picked;
   const selection = getSelection();
   if (!selection.rangeCount || selection.isCollapsed) return '';
   const mode = $('#mode').selectedIndex;
@@ -42,6 +42,7 @@ function copyValue() {
 document.addEventListener('copy',e=>{
   if (e.target.closest('input,select')) return;
   const value = copyValue();
+  if (value===null) return e.preventDefault();
   if (!value) return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -51,6 +52,7 @@ document.addEventListener('copy',e=>{
 $('#copy').onmousedown=e=>e.preventDefault();
 $('#copy').onclick=async()=>{
   const value=copyValue();
+  if (value===null) return;
   if (!value) return tip('请先选中 PDF 文字');
   try {
     await navigator.clipboard.writeText(value);
