@@ -1,0 +1,8 @@
+node_modules/
+EdgePDF/
+*.zip
+*.pdf
+*.png
+rect-test.js
+.env*
+*.log

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>原行 PDF</title>
+<link rel="stylesheet" href="lib/web/pdf_viewer.css">
+<link rel="stylesheet" href="reader.css">
+<header>
+<strong>原行 PDF</strong>
+<button id="open">打开文件</button><input id="file" type="file" accept=".pdf,application/pdf" hidden>
+<div class="controls">
+<input id="page" type="number" min="1" value="1" aria-label="页码"><span id="count">/ 0</span>
+<button id="minus" title="缩小">−</button><button id="scale" title="适合页宽">页宽</button><button id="plus" title="放大">+</button>
+</div>
+<select id="pick" aria-label="选择方式"><option>按行选择</option><option>矩形框选</option><option>原生选择</option></select>
+<select id="mode" aria-label="复制模式"><option>保留排版</option><option>逐行文本</option><option>普通复制</option></select>
+<label title="复制时去除独立的连续代码行号"><input type="checkbox" id="strip" checked>去除代码行号</label>
+<button id="copy">复制选区</button>
+</header>
+<div id="container" tabindex="0"><div id="viewer" class="pdfViewer"></div></div>
+<section id="welcome"><h2 id="message">选择或拖入 PDF</h2><button id="access" hidden></button><button id="browse">选择本地文件</button></section>
+<output hidden></output>
+<script type="module" src="reader.js"></script>
+</html>
