@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "原行 PDF · 排版复制",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "在独立阅读页中按 PDF 的行距和字距复制正文与代码。",
   "permissions": [
     "activeTab"

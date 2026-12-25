@@ -14,6 +14,7 @@
 <select id="pick" aria-label="选择方式"><option>按行选择</option><option>矩形框选</option><option>原生选择</option></select>
 <select id="mode" aria-label="复制模式"><option>保留排版</option><option>逐行文本</option><option>普通复制</option></select>
 <label title="复制时去除独立的连续代码行号"><input type="checkbox" id="strip" checked>去除代码行号</label>
+<label title="跨页复制时过滤重复的页眉、页脚和独立页码"><input type="checkbox" id="margins" checked>跨页去页眉页脚和页码</label>
 <button id="copy">复制选区</button>
 </header>
 <div id="container" tabindex="0"><div id="viewer" class="pdfViewer"></div></div>

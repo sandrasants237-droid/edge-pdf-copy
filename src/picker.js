@@ -1,4 +1,4 @@
-import {layout,codeGutter} from './layout.js';
+import {layout,codeGutter,marginBoxes,pageFurniture} from './layout.js';
 import {TextLayer} from './lib/build/pdf.mjs';
 
 // Split mixed Chinese/Latin spans by relative advance, anchored to the PDF width.
@@ -14,7 +14,7 @@ function glyphs(layer) {
     let x=box.x;
     chars.forEach((text,i)=>{
       const w=unit*widths[i];
-      list.push({x,y:box.y,w,h:box.h,text,cx:x+w/2,cy:box.y-box.h*.34,
+      list.push({box,x,y:box.y,w,h:box.h,text,cx:x+w/2,cy:box.y-box.h*.34,
         lineNumber:gutter.has(span),codeLeft:gutter.get(span)});
       x+=w;
     });
@@ -142,7 +142,7 @@ export function installPicker(viewer,mode,tip) {
       const r=layer.getBoundingClientRect();
       return {index,w,x:(event.clientX-r.left)*w/r.width,y:(event.clientY-r.top)*h/r.height};
     };
-    const page={index,layer,overlay,w,h,point,chars:glyphs(layer)};
+    const page={index,layer,overlay,w,h,point,chars:glyphs(layer),margin:marginBoxes(layer,h)};
     pages.set(index,page);
     return page;
   }
@@ -242,7 +242,8 @@ export function installPicker(viewer,mode,tip) {
         const text=new TextLayer({container,viewport,textContentSource:pdfPage.streamTextContent()});
         await text.render();
         if (version!==generation) return;
-        if (!pages.has(index)) pages.set(index,{index,w:viewport.rawDims.pageWidth,h:viewport.rawDims.pageHeight,chars:glyphs(container)});
+        const {pageWidth:w,pageHeight:h}=viewport.rawDims;
+        if (!pages.has(index)) pages.set(index,{index,w,h,chars:glyphs(container),margin:marginBoxes(container,h)});
       }
       pending=false;
       tip('跨页选区已就绪');
@@ -262,13 +263,17 @@ export function installPicker(viewer,mode,tip) {
   root.addEventListener('pointercancel',clear);
   root.addEventListener('lostpointercapture',e=>{if (drag?.id===e.pointerId) clear();});
   window.addEventListener('blur',()=>{if (drag) clear();});
-  return {clear,value:(modeIndex,strip)=>{
+  return {clear,value:(modeIndex,strip,clean)=>{
     if (pending) {
       tip('正在读取中间页，请稍后再复制');
       return null;
     }
-    return [...pages.values()].sort((a,b)=>a.index-b.index)
-      .flatMap(page=>fragments(page,ranges))
+    const selected=[...pages.values()].sort((a,b)=>a.index-b.index)
+      .map(page=>({page,groups:fragments(page,ranges)})).filter(entry=>entry.groups.length);
+    const omit=pageFurniture(clean ? selected.map(entry=>entry.page) : []);
+    return selected.flatMap(entry=>entry.groups)
+      .map(parts=>parts.filter(p=>!omit.has(p.box)))
+      .filter(parts=>parts.length)
       .map(parts=>modeIndex===2 ? parts.filter(p=>!strip || !p.lineNumber).map(p=>p.text).join('') : layout(parts,modeIndex===0,strip))
       .filter(Boolean)
       .join('\n');

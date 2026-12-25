@@ -76,11 +76,18 @@ await second.locator('.textLayer .endOfContent').waitFor({state:'attached',timeo
 assert.match(await second.locator('.textLayer').innerText(),/中文测试/);
 console.log('Ctrl+C and file URL passed');
 // Use a generated document for multi-range tests; never depend on local PDFs.
+const multi=await PDFDocument.load(file.buffer);
+const face=await multi.embedFont(StandardFonts.Courier);
 for (let i=2;i<=5;i++) {
-  doc.addPage([550,700]).drawText('Page '+i,{x:50,y:610,font,size:15});
+  multi.addPage([550,700]).drawText('Page '+i,{x:50,y:610,font:face,size:15});
 }
+multi.getPages().forEach((sheet,i)=>{
+  sheet.drawText('Example Handbook',{x:40,y:680,font:face,size:10});
+  sheet.drawText('Example Publisher',{x:40,y:35,font:face,size:10});
+  sheet.drawText((i+1)+' / 5',{x:260,y:16,font:face,size:10});
+});
 await p.bringToFront();
-await p.setInputFiles('#file',{...file,buffer:Buffer.from(await doc.save())});
+await p.setInputFiles('#file',{...file,buffer:Buffer.from(await multi.save())});
 await p.waitForFunction(()=>document.querySelector('#count').textContent==='/ 5');
 async function target(n=1) {
   const layer=p.locator('[data-page-number="'+n+'"] .textLayer');
@@ -102,6 +109,9 @@ async function pick(x,y,key,end) {
   await p.mouse.up();
   if(key) await p.keyboard.up(key);
 }
+assert.ok(await p.isChecked('#margins'));
+await pick(30,17,null,[200,17]);
+await copied('Example Handbook');
 await pick(48,85);
 await pick(165,165,'Shift');
 await copied(code.join('\n'));
@@ -130,5 +140,10 @@ move=await target(5);
 await pick(160,85,'Shift');
 await p.waitForTimeout(350);
 await copied('保留换行\nPage 2\nPage 3\nPage 4\nPage 5');
+await p.uncheck('#margins');
+await p.keyboard.press('Control+c');
+const raw=await p.evaluate(()=>window.copied);
+assert.ok(raw.includes('Example Publisher') && raw.includes('Example Handbook') && raw.includes('1 / 5'));
+console.log('Single-page header preserved, cross-page headers, footers and folios filtered, opt-out passed');
 console.log('Shift, Ctrl, overlap, rectangle, Escape and jump across five pages passed');
 } finally {await ctx.close()}

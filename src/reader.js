@@ -32,15 +32,16 @@ $('#minus').onclick=()=>viewer.decreaseScale();
 const picker=installPicker(viewer,$('#pick'),tip);
 function copyValue() {
   const strip=$('#strip').checked;
-  const picked=picker.value($('#mode').selectedIndex,strip);
+  const clean=$('#margins').checked;
+  const picked=picker.value($('#mode').selectedIndex,strip,clean);
   if (picked!=='') return picked;
   const selection = getSelection();
   if (!selection.rangeCount || selection.isCollapsed) return '';
   const mode = $('#mode').selectedIndex;
-  return mode===2 ? selection.toString() : selectedText(selection.getRangeAt(0),mode===0,strip);
+  return mode===2 ? selection.toString() : selectedText(selection.getRangeAt(0),mode===0,strip,clean,viewer);
 }
 document.addEventListener('copy',e=>{
-  if (e.target.closest('input,select')) return;
+  if (e.target.closest('input:not([type=checkbox]),select')) return;
   const value = copyValue();
   if (value===null) return e.preventDefault();
   if (!value) return;

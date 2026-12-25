@@ -79,10 +79,61 @@ export function layout(parts, indent=true, strip=false) {
   return result;
 }
 
-export function selectedText(range,indent,strip) {
+// Compare full margin lines even when only a fraction of a page was selected.
+export function marginBoxes(layer,height) {
+  return Array.from(layer.querySelectorAll('span'),node=>({box:node.pdfBox,text:node.textContent.trim()}))
+    .filter(({box,text})=>text && box && Math.min(box.y,height-box.y)<height*.09);
+}
+
+export function pageFurniture(pages) {
+  const omit=new Set(),seen=new Map();
+  if (pages.length<2) return omit;
+  function compare(page,items,key) {
+    const y=items[0].y/page.h;
+    const signature=Math.round(y*200)+':'+key;
+    const prior=seen.get(signature);
+    if (!prior) seen.set(signature,{page,items});
+    else if (prior.page!==page) {
+      for (const item of prior.items) omit.add(item.box);
+      for (const item of items) omit.add(item.box);
+    }
+  }
+  for (const page of pages) {
+    const spans=page.margin.map(({box,text})=>({...box,box,text}));
+    for (const row of groupRows(spans)) {
+      const items=row.items.sort((a,b)=>a.x-b.x);
+      const text=items.map(i=>i.text).join('').replace(/\s+/g,'');
+      const edge=Math.min(row.y,page.h-row.y)/page.h;
+      // Isolated folios only: a numeric token within a code line is not a page number.
+      if (/^(?:[-–—]?(\d{1,5})[-–—]?|(?:page|p\.?)?\d+(?:\/|of)\d+|第?\d+页(?:共\d+页)?|page\d+)$/i.test(text)
+          && (edge<.055 || !/^\d+$/.test(text))) {
+        items.forEach(i=>omit.add(i.box));
+        continue;
+      }
+      const folio=items.at(-1);
+      if (edge<.055 && items.length>1 && folio.x>page.w*.75 &&
+          /^(?:page\s*)?\d+\s*(?:\/|of)\s*\d+$/i.test(folio.text)) omit.add(folio.box);
+      if (text.length>=2 && !/[={};]/.test(text)) compare(page,items,'row:'+text);
+      for (const item of items) {
+        // A repeated banner can overlap the first code line. Match only its own span.
+        if (item.text.length>=8 && !/[=;{}]/.test(item.text.replace(/^https?:\/\/.*/,''))
+            && (edge<.04 || item.h<page.h*.011)) {
+          compare(page,[item],'span:'+Math.round(item.x/page.w*100)+':'+item.text);
+        }
+      }
+    }
+  }
+  return omit;
+}
+
+export function selectedText(range,indent,strip,clean,viewer) {
   const pages = [];
-  for (const layer of document.querySelectorAll('.textLayer')) {
-    if (!range.intersectsNode(layer)) continue;
+  const layers=[...document.querySelectorAll('.textLayer')].filter(layer=>range.intersectsNode(layer));
+  const omit=pageFurniture(clean && layers.length>1 ? layers.map(layer=>{
+    const h=viewer.getPageView(Number(layer.closest('.page').dataset.pageNumber)-1).viewport.rawDims.pageHeight;
+    return {h,margin:marginBoxes(layer,h)};
+  }) : []);
+  for (const layer of layers) {
     const gutter=strip && codeGutter(layer);
     const parts = [];
     const walker = document.createTreeWalker(layer,NodeFilter.SHOW_TEXT);
@@ -94,7 +145,7 @@ export function selectedText(range,indent,strip) {
       if (node === range.startContainer) r.setStart(node,range.startOffset);
       if (node === range.endContainer) r.setEnd(node,range.endOffset);
       const box = node.parentElement.pdfBox;
-      if (!box?.h || r.collapsed) continue;
+      if (!box?.h || r.collapsed || omit.has(box)) continue;
       if (Math.abs(box.angle)>0.01) return range.toString();
       const unit=box.w/node.length;
       parts.push({text:r.toString(),x:box.x+unit*r.startOffset,y:box.y,origin:box.x,partialStart:r.startOffset>0,

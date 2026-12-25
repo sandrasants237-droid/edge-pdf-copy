@@ -1,8 +1,8 @@
-# 原行 PDF 1.4.0
+# 原行 PDF 1.5.0
 
 Microsoft Edge 扩展，用于从 PDF 复制正文和代码。按页面位置还原换行、空格和相对缩进，支持矩形框选、拖选自动滚动和去除代码行号。
 
-**[下载 EdgePDF-1.4.0.zip](https://github.com/sandrasants237-droid/edge-pdf-copy/releases/download/v1.4.0/EdgePDF-1.4.0.zip)**，解压后按下方步骤加载 `EdgePDF` 文件夹。GitHub 的 Code → Download ZIP 是源码，需要自行构建。
+**[下载 EdgePDF-1.5.0.zip](https://github.com/sandrasants237-droid/edge-pdf-copy/releases/download/v1.5.0/EdgePDF-1.5.0.zip)**，解压后按下方步骤加载 `EdgePDF` 文件夹。GitHub 的 Code → Download ZIP 是源码，需要自行构建。
 
 ## 选择与复制
 
@@ -16,7 +16,9 @@ Microsoft Edge 扩展，用于从 PDF 复制正文和代码。按页面位置还
 
 更新：在 edge://extensions/ 点「原行 PDF」的「重新加载」，再重新打开阅读页。
 
-拖选时将鼠标停在阅读区上、下边缘即可自动滚动，越靠近边缘越快。移回中间或松开鼠标停止，Esc 取消。可以连续拖到相邻页面，跨页时会包含经过的页眉和页脚。
+拖选时将鼠标停在阅读区上、下边缘即可自动滚动，越靠近边缘越快。移回中间或松开鼠标停止，Esc 取消。
+
+「跨页去页眉页脚和页码」默认开启。跨页复制时比对页边重复文字，并识别独立页码。只改变复制结果，不改变高亮或原 PDF，单页不处理。版式变化、奇偶页不同或页边正文重复时可能漏判或误判，可取消勾选再复制。原生选择搭配普通复制时保留浏览器原文。
 
 - 按行选择（默认）：按当前页可见行从上到下拖选，不跟随 PDF 内部文字顺序。
 - 矩形框选：框住需要的区域，或在按行模式下按住 Alt 拖选。避开左侧行号即可只复制代码。Esc 取消选区。
